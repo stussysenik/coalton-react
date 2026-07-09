@@ -58,9 +58,14 @@
            (sym "INSTANCE/CLS:NUM INTEGER" "COALTON/MATH/NUM"))))
 
 ;;; Method symbol -> native JS infix operator, for recognised primitive instances.
+;;; The three `Num' methods that map 1:1 onto a native BigInt operator. Integer
+;;; division is intentionally absent: Coalton `Integer' division is not JS `/'
+;;; (float / truncating BigInt), so it waits for its own reasoned lesson.
 (defparameter *primitive-binops*
-  (list (cons (sym "+" "COALTON/CLASSES") "+"))
-  "Coalton Num-method symbol -> JS binary operator. Spike: `+' on Integer only.")
+  (list (cons (sym "+" "COALTON/CLASSES") "+")
+        (cons (sym "-" "COALTON/CLASSES") "-")
+        (cons (sym "*" "COALTON/CLASSES") "*"))
+  "Coalton Num-method symbol -> JS binary operator, on the `Num Integer' instance.")
 
 (defun specialize-application (rator rands)
   "If (RATOR . RANDS) is a recognised primitive-instance method call, return its

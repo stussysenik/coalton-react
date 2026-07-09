@@ -17,6 +17,8 @@
    #:emit-module              ; FUNCTION  source-string -> js module string
    #:emit-module-to-file      ; FUNCTION  source-string, path
    #:emit-hello               ; FUNCTION  emit dist/hello.mjs
+   #:emit-showcase            ; FUNCTION  emit dist/vellum.mjs
    #:*hello-source*           ; VARIABLE  the proposal-0001 program
+   #:*showcase-source*        ; VARIABLE  the proposal-0003 program
    #:unsupported              ; CONDITION deferred-feature signal
    #:unsupported-what))       ; READER
