@@ -27,7 +27,7 @@
   SOURCE   : a Coalton program (portable subset).
   PACKAGE  : the Coalton package the program defines (for the SBCL call).
   FN       : symbol-name of the function to exercise.
-  CL-ARGS  : arguments for the SBCL-side call (native Lisp values).
+  CL-ARGS  : arguments for the SBCL-side call, applied left-to-right (curried).
   JS-CALL  : the JavaScript expression exercising the emitted module."
   (label   "" :type string)
   (source  "" :type string)
@@ -51,7 +51,10 @@ normalised result string."
     (unless (and fn (fboundp fn))
       (error "SBCL: function ~a not found in package ~a"
              (dcase-fn case) (dcase-package case)))
-    (normalize (apply fn (dcase-cl-args case)))))
+    ;; Left fold = Coalton's curried calling convention. Unary (one arg) and
+    ;; curried (n args) cases are then expressed identically.
+    (normalize (reduce (lambda (f a) (funcall f a))
+                       (dcase-cl-args case) :initial-value fn))))
 
 (defun run-v8 (case)
   "Emit CASE's Coalton source to an ES module, run JS-CALL in Node, return the
@@ -77,8 +80,24 @@ normalised stdout."
     :package "VELLUM-HELLO"
     :fn "ADD2"
     :cl-args (list 40)
-    :js-call "M.add2(40n)"))
-  "The differential suite. v0 has one case; growth is additive.")
+    :js-call "M.add2(40n)")
+   ;; 0003: curried subtraction and multiplication over Num Integer. Curried
+   ;; call on both sides -- cl-args folded, js-call literal.
+   (make-dcase
+    :label "sub-integer"
+    :source emit:*showcase-source*
+    :package "VELLUM-SHOWCASE"
+    :fn "SUB"
+    :cl-args (list 10 4)
+    :js-call "M.sub(10n)(4n)")
+   (make-dcase
+    :label "mul-integer"
+    :source emit:*showcase-source*
+    :package "VELLUM-SHOWCASE"
+    :fn "MUL"
+    :cl-args (list 6 7)
+    :js-call "M.mul(6n)(7n)"))
+  "The differential suite. Growth is additive: a case is data, not code.")
 
 (defun run-suite ()
   "Run every case. Print a report. Return T iff all pass."
