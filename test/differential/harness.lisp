@@ -70,6 +70,42 @@ normalised stdout."
      (uiop:run-program (list "node" (namestring runner))
                        :output '(:string :stripped t)))))
 
+;;; --- Mangling injectivity (0001 review finding, repaid by 0002) ------------
+;;; Distinct Coalton identifiers must never mangle to the same JS name. We prove
+;;; it on a battery of adversarial pairs that the old (collapse-to-`_`) scheme
+;;; failed. Data, not code: extend the list, not the logic.
+;;;
+;;; Domain note: `mangle` operates on Coalton SYMBOL-NAMES, which the reader
+;;; case-normalises (upcases) before interning -- so no two distinct source
+;;; symbols differ only in case, and downcasing inside `mangle` stays injective.
+;;; The battery is therefore drawn from that domain (upcased identifiers); the
+;;; real historical collision was `-` vs `_`, both uppercase.
+
+(defparameter *mangle-adversarial*
+  '("X-1" "X_1" "A-B" "A_B" "A--B" "A__B"
+    "+" "-" "*" "/" "A/B" "A B" "A:B"
+    "INSTANCE/CLS:NUM INTEGER" "INSTANCE/CLS:EQ INTEGER"
+    "CLASS/NUM" "CLASS-NUM" "$" "$5F$" "_" "__")
+  "Identifiers chosen to collide under a naive downcase+underscore mangler.")
+
+(defun check-mangle-injectivity ()
+  "Return T iff every identifier in *mangle-adversarial* mangles to a unique,
+non-empty string. Prints a report."
+  (let ((seen (make-hash-table :test 'equal))
+        (ok t))
+    (format t "~&mangling injectivity~%--------------------~%")
+    (dolist (id *mangle-adversarial*)
+      (let ((m (vellum/emit::mangle id)))
+        (when (or (string= m "") (gethash m seen))
+          (setf ok nil)
+          (format t "~&[FAIL] ~s -> ~s (collides with ~s)~%"
+                  id m (gethash m seen)))
+        (setf (gethash m seen) id)))
+    (format t "~&~a: ~a identifiers, ~a distinct mangles~%"
+            (if ok "PASS" "FAIL")
+            (length *mangle-adversarial*) (hash-table-count seen))
+    ok))
+
 ;;; --- The suite -------------------------------------------------------------
 
 (defparameter *cases*
@@ -101,7 +137,7 @@ normalised stdout."
 
 (defun run-suite ()
   "Run every case. Print a report. Return T iff all pass."
-  (let ((all-pass t))
+  (let ((all-pass (check-mangle-injectivity)))
     (format t "~&~%vellum differential suite v0~%============================~%")
     (dolist (c *cases*)
       (let* ((sbcl (run-sbcl c))

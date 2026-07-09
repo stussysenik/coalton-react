@@ -21,17 +21,32 @@
   (error 'unsupported :what (apply #'format nil fmt args)))
 
 ;;; --- Identifier mangling ---------------------------------------------------
-;;; Coalton identifiers (e.g. X-1) are not all valid JS identifiers. Mangle
-;;; deterministically: downcase, and map any non [a-z0-9_] character to '_'.
+;;; Coalton identifiers (e.g. X-1, COALTON/CLASSES:+, |INSTANCE/CLS:NUM INTEGER|)
+;;; are not all valid JS identifiers. Mangling must be INJECTIVE: distinct Coalton
+;;; symbols must never collide (0001 review finding: the old scheme mapped both `-`
+;;; and `_` to `_`, so X-1 and X_1 collided). Scheme:
+;;;
+;;;   - letters      -> downcased  (bijective: Coalton's reader upcases every
+;;;                                  symbol, so no two source symbols differ only
+;;;                                  in case; keeps existing exports add2/sub/mul)
+;;;   - [0-9_]       -> kept verbatim
+;;;   - anything else-> "$" + lowercase-hex(char-code) + "$"  (and `$` itself is
+;;;                     escaped, so `$` is a reserved sentinel that never appears raw)
+;;;
+;;; Decoding is unambiguous (scan; `$` opens a hex escape, everything else is a
+;;; literal downcased-letter / digit / underscore), which is exactly injectivity.
 
 (defun mangle (identifier)
   (declare (type (or symbol string) identifier))
-  (let ((name (string-downcase (if (symbolp identifier)
-                                   (symbol-name identifier)
-                                   identifier))))
+  (let ((name (if (symbolp identifier) (symbol-name identifier) identifier)))
     (with-output-to-string (out)
       (loop :for ch :across name
-            :do (write-char (if (or (alphanumericp ch) (char= ch #\_)) ch #\_) out)))))
+            :do (cond
+                  ((or (char<= #\A ch #\Z) (char<= #\a ch #\z))
+                   (write-char (char-downcase ch) out))
+                  ((or (digit-char-p ch) (char= ch #\_))
+                   (write-char ch out))
+                  (t (format out "$~(~x~)$" (char-code ch))))))))
 
 ;;; --- Primitive specializer -------------------------------------------------
 ;;; Coalton represents `(+ 2 x)` on Integer as the Num method `+` applied to a
