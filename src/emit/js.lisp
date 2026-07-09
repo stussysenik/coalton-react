@@ -96,6 +96,54 @@ native JS string; otherwise NIL."
         (format nil "(~a ~a ~a)"
                 (emit-node (second rands)) op (emit-node (third rands)))))))
 
+;;; --- Builtin dictionaries (materialised on demand) -------------------------
+;;; The prelude's `Num Integer` / `Eq Integer` instances live in Coalton's image,
+;;; not in the user's translation unit -- so when a program passes one as a
+;;; RUNTIME dictionary (dynamic dispatch on Integer, e.g. the undeclared
+;;; polymorphic `(define (add2 x) (+ 2 x))` used at Integer), there is nothing to
+;;; emit it from. We recognise the builtin symbols and materialise them: the Num
+;;; method accessors on demand, and the `Num Integer` record (with its `Eq`
+;;; superclass inlined) as a plain literal -- the specializer's static fast path
+;;; is unchanged and still hides the instance whenever the dict is statically
+;;; known. NOTE: these are hand-written templates keyed by symbol; deriving
+;;; arbitrary prelude instances is future work (see openspec/DEBT.md).
+
+(defvar *needed-builtins* nil
+  "Set of builtin symbols referenced as runtime values in the current module.")
+
+(defun num-method-symbols ()
+  "The Num method symbols that may appear as runtime accessors."
+  (remove nil (list (sym "+" "COALTON/CLASSES") (sym "-" "COALTON/CLASSES")
+                    (sym "*" "COALTON/CLASSES") (sym "FROMINT" "COALTON/CLASSES"))))
+
+(defun num-integer-dict-symbol ()
+  "The prelude's resolved `Num Integer' instance dictionary global."
+  (sym "INSTANCE/CLS:NUM INTEGER" "COALTON/MATH/NUM"))
+
+(defun builtin-symbol-p (value)
+  "True if VALUE is a builtin we can materialise (a Num method or Num Integer)."
+  (or (member value (num-method-symbols) :test #'eq)
+      (eq value (num-integer-dict-symbol))))
+
+(defun num-integer-dict-js ()
+  "The `Num Integer' dictionary as a plain record literal, Eq superclass inlined."
+  (format nil "const ~a = { ~a: { ~a: (a) => (b) => (a === b) }, ~
+               ~a: (a) => (b) => (a + b), ~a: (a) => (b) => (a - b), ~
+               ~a: (a) => (b) => (a * b), ~a: (a) => a };~%"
+          (mangle (num-integer-dict-symbol))
+          (mangle "SUPER-0") (mangle (sym "==" "COALTON/CLASSES"))
+          (mangle (sym "+" "COALTON/CLASSES")) (mangle (sym "-" "COALTON/CLASSES"))
+          (mangle (sym "*" "COALTON/CLASSES")) (mangle (sym "FROMINT" "COALTON/CLASSES"))))
+
+(defun emit-builtin-preamble ()
+  "Emit definitions for every builtin noted in *needed-builtins* this module."
+  (with-output-to-string (out)
+    (dolist (s *needed-builtins*)
+      (when (member s (num-method-symbols) :test #'eq)
+        (format out "const ~a = (dict) => dict.~a;~%" (mangle s) (mangle s))))
+    (when (member (num-integer-dict-symbol) *needed-builtins* :test #'eq)
+      (write-string (num-integer-dict-js) out))))
+
 ;;; --- Node walker -----------------------------------------------------------
 
 (defun emit-literal (value)
@@ -125,13 +173,20 @@ native JS string; otherwise NIL."
   (format nil "~a~{(~a)~}" callee-string rand-strings))
 
 (defun emit-node (node)
-  "Emit NODE (a codegen-AST expression node) as a JavaScript expression string."
-  (etypecase node
+  "Emit NODE (a codegen-AST expression node) as a JavaScript expression string.
+Any node kind outside 0002's scope (node-match, node-seq, ...) signals
+`unsupported' rather than emitting wrong code -- the differential suite's ally."
+  (typecase node
     (ast:node-literal
      (emit-literal (ast:node-literal-value node)))
 
     (ast:node-variable
-     (mangle (ast:node-variable-value node)))
+     (let ((value (ast:node-variable-value node)))
+       ;; A builtin appearing as a bare variable is a runtime use (the static
+       ;; specializer never emits its operands' dict) -> materialise it.
+       (when (builtin-symbol-p value)
+         (pushnew value *needed-builtins* :test #'eq))
+       (mangle value)))
 
     (ast:node-abstraction
      (emit-curried-abstraction (ast:node-abstraction-vars node)
@@ -166,7 +221,9 @@ native JS string; otherwise NIL."
      (format nil "~a.~a"
              (emit-callee (emit-node (ast:node-field-dict node))
                           (ast:node-variable-p (ast:node-field-dict node)))
-             (mangle (ast:node-field-name node))))))
+             (mangle (ast:node-field-name node))))
+
+    (t (unsupported "codegen node ~a" (type-of node)))))
 
 ;;; --- Typeclasses: dictionaries as plain records ----------------------------
 ;;; A dictionary is a plain JS record (PureScript's shape, zero runtime). For a
@@ -229,12 +286,21 @@ Emission order is dependency-safe for `const` initializers: classes (functions)
 (closures, resolved at call time)."
   (declare (type string source-string))
   (multiple-value-bind (tu env) (frontend source-string)
-    (with-output-to-string (out)
-      (format out *module-header*)
-      (loop :for class :in (tc:translation-unit-classes tu)
-            :do (format out "~%~a" (emit-class class)))
-      (loop :for instance :in (tc:translation-unit-instances tu)
-            :do (format out "~%~a" (emit-instance instance env)))
-      (loop :for def :in (tc:translation-unit-definitions tu)
-            :for name := (tc:node-variable-name (tc:toplevel-define-name def))
-            :do (format out "~%~a~%" (emit-toplevel name (te:translate-toplevel def env name)))))))
+    (let* ((*needed-builtins* nil)
+           ;; Emit the body first: walking it populates *needed-builtins*, which
+           ;; the preamble (emitted above the body) then materialises.
+           (body (with-output-to-string (out)
+                   (loop :for class :in (tc:translation-unit-classes tu)
+                         :do (format out "~%~a" (emit-class class)))
+                   (loop :for instance :in (tc:translation-unit-instances tu)
+                         :do (format out "~%~a" (emit-instance instance env)))
+                   (loop :for def :in (tc:translation-unit-definitions tu)
+                         :for name := (tc:node-variable-name (tc:toplevel-define-name def))
+                         :do (format out "~%~a~%"
+                                     (emit-toplevel name (te:translate-toplevel def env name)))))))
+      (with-output-to-string (out)
+        (format out *module-header*)
+        (let ((preamble (emit-builtin-preamble)))
+          (unless (string= preamble "")
+            (format out "~%~a" preamble)))
+        (write-string body out)))))

@@ -148,6 +148,17 @@ non-empty string. Prints a report."
 (declare go-bool (Boolean -> Integer))
 (define (go-bool b) (go b))")
 
+;;; 0001's ORIGINAL target, finally compiled: the undeclared, polymorphic add2
+;;; (Num :a => :a -> :a). Used at Integer, it passes the prelude's Num Integer
+;;; dictionary -- which the emitter now materialises. A literal must route
+;;; through fromInt (dynamic dict path). This is the gate item 0001 deferred.
+(defparameter *poly-source*
+  "(package vellum-poly
+  (import coalton-prelude))
+(define (add2 x) (+ 2 x))
+(declare useadd2 (Integer -> Integer))
+(define (useadd2 x) (add2 x))")
+
 (defparameter *cases*
   (list
    (make-dcase
@@ -187,6 +198,15 @@ non-empty string. Prints a report."
     :fn "GO-BOOL"
     :cl-args (list t)
     :js-call "M.go_bool(true)")
+   ;; 0002: the undeclared polymorphic add2 (0001's original target) run at
+   ;; Integer via the materialised Num Integer dictionary.
+   (make-dcase
+    :label "poly-add2-via-use"
+    :source *poly-source*
+    :package "VELLUM-POLY"
+    :fn "USEADD2"
+    :cl-args (list 40)
+    :js-call "M.useadd2(40n)")
    ;; 0003: curried subtraction and multiplication over Num Integer. Curried
    ;; call on both sides -- cl-args folded, js-call literal.
    (make-dcase
