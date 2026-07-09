@@ -128,6 +128,26 @@ non-empty string. Prints a report."
 (declare uselet (Integer -> Integer))
 (define (uselet x) (let ((y (+ x 1))) (* y y)))")
 
+;;; Dictionary passing: a user-defined class with TWO instances dispatched
+;;; polymorphically. `go` is constrained (Doubler :a); `go-int` / `go-bool` use
+;;; it at Integer / Boolean, so each passes a different runtime dictionary. The
+;;; specializer cannot see through this -- dispatch is on a value, not a type.
+(defparameter *dict-source*
+  "(package vellum-dict
+  (import coalton-prelude))
+(define-class (Doubler :a)
+  (dbl (:a -> Integer)))
+(define-instance (Doubler Integer)
+  (define (dbl n) (* 2 n)))
+(define-instance (Doubler Boolean)
+  (define (dbl b) 7))
+(declare go (Doubler :a => :a -> Integer))
+(define (go x) (+ (dbl x) 1))
+(declare go-int (Integer -> Integer))
+(define (go-int x) (go x))
+(declare go-bool (Boolean -> Integer))
+(define (go-bool b) (go b))")
+
 (defparameter *cases*
   (list
    (make-dcase
@@ -152,6 +172,21 @@ non-empty string. Prints a report."
     :fn "USELET"
     :cl-args (list 4)
     :js-call "M.uselet(4n)")
+   ;; 0002: dictionary passing -- two instances, polymorphic dispatch.
+   (make-dcase
+    :label "dict-dispatch-integer"
+    :source *dict-source*
+    :package "VELLUM-DICT"
+    :fn "GO-INT"
+    :cl-args (list 5)
+    :js-call "M.go_int(5n)")
+   (make-dcase
+    :label "dict-dispatch-boolean"
+    :source *dict-source*
+    :package "VELLUM-DICT"
+    :fn "GO-BOOL"
+    :cl-args (list t)
+    :js-call "M.go_bool(true)")
    ;; 0003: curried subtraction and multiplication over Num Integer. Curried
    ;; call on both sides -- cl-args folded, js-call literal.
    (make-dcase

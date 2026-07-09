@@ -9,7 +9,8 @@
    (#:analysis #:coalton-impl/analysis)
    (#:entry    #:coalton-impl/entry)
    (#:ast      #:coalton-impl/codegen/ast)
-   (#:te       #:coalton-impl/codegen/translate-expression))
+   (#:te       #:coalton-impl/codegen/translate-expression)
+   (#:ti       #:coalton-impl/codegen/translate-instance))
   (:export
    #:frontend                 ; FUNCTION  source-string -> (values translation-unit env)
    #:codegen-definitions      ; FUNCTION  source-string -> list of (name . codegen-node)

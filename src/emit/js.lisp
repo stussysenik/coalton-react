@@ -159,7 +159,55 @@ native JS string; otherwise NIL."
      ;; A saturated call of a known function. Same curried convention as above;
      ;; the rator is an identifier, not a node.
      (emit-curried-call (mangle (ast:node-direct-application-rator node))
-                        (mapcar #'emit-node (ast:node-direct-application-rands node))))))
+                        (mapcar #'emit-node (ast:node-direct-application-rands node))))
+
+    (ast:node-field
+     ;; Superclass access on a dictionary record: dict.<slot>.
+     (format nil "~a.~a"
+             (emit-callee (emit-node (ast:node-field-dict node))
+                          (ast:node-variable-p (ast:node-field-dict node)))
+             (mangle (ast:node-field-name node))))))
+
+;;; --- Typeclasses: dictionaries as plain records ----------------------------
+;;; A dictionary is a plain JS record (PureScript's shape, zero runtime). For a
+;;; class C with superclass slots S0.. and methods m0.., we emit:
+;;;   - a constructor, curried over (S0.., m0..), returning the record;
+;;;   - one accessor per method: `(dict) => dict.<key>`.
+;;; Field keys are the mangled slot/method symbols. Constructor, accessor, and
+;;; the instance code that reads/writes them all derive keys from the same
+;;; symbols via `mangle`, so they agree by construction.
+
+(defun class-field-keys (class)
+  "Ordered dictionary field keys for CLASS: superclass slots then methods."
+  (append (mapcar (lambda (slot) (mangle (cdr slot)))
+                  (tc:ty-class-superclass-dict class))
+          (mapcar (lambda (m) (mangle (tc:ty-class-method-name m)))
+                  (tc:ty-class-unqualified-methods class))))
+
+(defun emit-class (class)
+  "Emit CLASS's dictionary constructor and one accessor per method."
+  (let* ((ctor (mangle (tc:ty-class-codegen-sym class)))
+         (keys (class-field-keys class))
+         (params (loop :for i :below (length keys) :collect (format nil "d~a" i))))
+    (with-output-to-string (out)
+      (format out "export const ~a = ~a({ ~{~a~^, ~} });~%"
+              ctor
+              (if params (format nil "~{(~a) => ~}" params) "() => ")
+              (mapcar (lambda (k p) (format nil "~a: ~a" k p)) keys params))
+      (loop :for m :in (tc:ty-class-unqualified-methods class)
+            :for key := (mangle (tc:ty-class-method-name m))
+            :do (format out "export const ~a = (dict) => dict.~a;~%" key key)))))
+
+(defun emit-instance (instance env)
+  "Emit INSTANCE's method-implementation consts, then its dictionary record.
+translate-instance returns the dict binding first then the method impls; we
+reverse that order so the record's initializer sees its methods already bound."
+  (let ((bindings (ti:translate-instance instance env)))
+    (with-output-to-string (out)
+      (loop :for (sym . node) :in (rest bindings)
+            :do (format out "export const ~a = ~a;~%" (mangle sym) (emit-node node)))
+      (destructuring-bind (dict-sym . dict-node) (first bindings)
+        (format out "export const ~a = ~a;~%" (mangle dict-sym) (emit-node dict-node))))))
 
 ;;; --- Toplevel + module -----------------------------------------------------
 
@@ -175,9 +223,18 @@ native JS string; otherwise NIL."
    // Source: Coalton typed IR -> JavaScript. No runtime dependencies.~%")
 
 (defun emit-module (source-string)
-  "Compile SOURCE-STRING (a Coalton program) to a JavaScript ES-module string."
+  "Compile SOURCE-STRING (a Coalton program) to a JavaScript ES-module string.
+Emission order is dependency-safe for `const` initializers: classes (functions)
+-> instances (dict records call their class constructor) -> toplevel definitions
+(closures, resolved at call time)."
   (declare (type string source-string))
-  (with-output-to-string (out)
-    (format out *module-header*)
-    (loop :for (name . node) :in (codegen-definitions source-string)
-          :do (format out "~%~a~%" (emit-toplevel name node)))))
+  (multiple-value-bind (tu env) (frontend source-string)
+    (with-output-to-string (out)
+      (format out *module-header*)
+      (loop :for class :in (tc:translation-unit-classes tu)
+            :do (format out "~%~a" (emit-class class)))
+      (loop :for instance :in (tc:translation-unit-instances tu)
+            :do (format out "~%~a" (emit-instance instance env)))
+      (loop :for def :in (tc:translation-unit-definitions tu)
+            :for name := (tc:node-variable-name (tc:toplevel-define-name def))
+            :do (format out "~%~a~%" (emit-toplevel name (te:translate-toplevel def env name)))))))
