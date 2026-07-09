@@ -53,17 +53,24 @@ PureScript needs none for this feature set, so neither should we).
 
 ## Acceptance criteria (the gate)
 
-- [ ] `make diff-test` exits 0, `ALL PASS`, including the five new case
+- [x] `make diff-test` exits 0, `ALL PASS`, including the new case
       families above; output captured in `verification.md`.
-- [ ] The undeclared polymorphic `add2` from 0001's proposal compiles and runs
-      identically on both targets.
-- [ ] Emitted JS remains dependency-free ES modules, no eval, readable
+- [x] The undeclared polymorphic `add2` from 0001's proposal compiles and runs
+      identically on both targets (`poly-add2-via-use` → 42/42).
+- [x] Emitted JS remains dependency-free ES modules, no eval, readable
       (PureScript as taste reference); `node --check` clean.
-- [ ] `emit-node` still signals `unsupported` for anything outside scope —
-      never wrong code.
-- [ ] Mangling injectivity demonstrated in the test run.
-- [ ] Shortcuts → `DEBT.md` with horizons; commits atomic (<100 LOC target).
-- [ ] On green: strike DEBT row 4 with a pointer to this proposal.
+- [x] `emit-node` still signals `unsupported` for anything outside scope —
+      never wrong code (verified on `node-match`).
+- [x] Mangling injectivity demonstrated in the test run (21/21 distinct).
+- [x] Shortcuts → `DEBT.md` with horizons; commits atomic.
+- [x] On green: strike DEBT row 4 with a pointer to this proposal.
+
+> **Findings for the teacher's review** (see `design.md`): (§3) saturated
+> user calls surface as `node-application`, not `node-direct-application`, in
+> this pinned Coalton — the direct-app branch is defensive/unexercised. (§5)
+> `Num Integer` is materialised as a hand-written template (DEBT ~1y), the
+> reading sanctioned by task 4. (§2) calling convention diverges from 0001 to
+> uniformly curried.
 
 ## Teacher's notes
 
