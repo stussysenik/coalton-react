@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>vellum — a Coalton function running in your browser</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b1813'/%3E%3Cpath d='M8 8 L16 24 L24 8' fill='none' stroke='%23d8a657' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --ink: #0e0d0b;
+      --ink-2: #17150f;
+      --panel: #1b1813;
+      --line: #322c22;
+      --parchment: #ece3d0;
+      --parchment-dim: #b8ad97;
+      --muted: #8b8474;
+      --gold: #d8a657;
+      --gold-soft: #e9c891;
+      --green: #a3c586;
+      --blue: #7cb2c9;
+      --red: #e07a5f;
+      --radius: 14px;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, monospace;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --ink: #f6efe0; --ink-2: #efe6d3; --panel: #fbf6ea; --line: #ddd0b6;
+        --parchment: #2a2418; --parchment-dim: #5b5340; --muted: #7c7360;
+        --gold: #a06d1f; --gold-soft: #86591a; --green: #4f7a3a; --blue: #2f6d86; --red: #b6482e;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0; background: var(--ink); color: var(--parchment);
+      font-family: var(--serif); font-size: 17px; line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(1200px 600px at 80% -10%, rgba(216,166,87,0.10), transparent 60%),
+        radial-gradient(900px 500px at -10% 110%, rgba(124,178,201,0.07), transparent 60%);
+      background-attachment: fixed;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: clamp(24px, 5vw, 64px) clamp(18px, 4vw, 40px) 96px; }
+
+    header { margin-bottom: 56px; }
+    .kicker {
+      font-family: var(--mono); font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase;
+      color: var(--gold); margin: 0 0 14px;
+    }
+    h1 {
+      font-family: var(--serif); font-weight: 600; font-size: clamp(38px, 7vw, 68px);
+      line-height: 1.02; letter-spacing: -0.015em; margin: 0 0 18px;
+    }
+    h1 .dot { color: var(--gold); }
+    .lede { font-size: clamp(18px, 2.4vw, 22px); color: var(--parchment-dim); max-width: 40ch; margin: 0; }
+    .lede b { color: var(--parchment); font-weight: 600; }
+
+    section { margin-top: 64px; }
+    .eyebrow {
+      font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase;
+      color: var(--muted); margin: 0 0 8px; display: flex; align-items: center; gap: 10px;
+    }
+    .eyebrow .n {
+      display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+      background: var(--panel); border: 1px solid var(--line); color: var(--gold); font-size: 11px;
+    }
+    h2 { font-weight: 600; font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.01em; margin: 0 0 24px; }
+
+    /* pipeline */
+    .pipeline { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 860px) { .pipeline { grid-template-columns: 1fr 1fr; } .pipeline .step-run { grid-column: 1 / -1; } }
+    .card {
+      background: linear-gradient(180deg, var(--panel), var(--ink-2));
+      border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 13px 16px; border-bottom: 1px solid var(--line);
+      font-family: var(--mono); font-size: 12.5px; color: var(--parchment-dim);
+    }
+    .card-head .tag { color: var(--gold); letter-spacing: 0.04em; }
+    .dots { display: inline-flex; gap: 6px; }
+    .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); display: inline-block; }
+    pre {
+      margin: 0; padding: 18px 16px; overflow-x: auto;
+      font-family: var(--mono); font-size: 13.5px; line-height: 1.72; color: var(--parchment);
+      tab-size: 2;
+    }
+    pre.emitted { color: var(--gold-soft); }
+    .cmt { color: var(--muted); font-style: italic; }
+    .kw { color: var(--blue); }
+    .fn { color: var(--gold); }
+
+    /* calculator */
+    .calc {
+      background: linear-gradient(180deg, var(--panel), var(--ink-2));
+      border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(20px, 3.5vw, 32px);
+    }
+    .calc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 7px; }
+    .field label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    input[type="text"] {
+      width: 128px; background: var(--ink); color: var(--parchment); border: 1px solid var(--line);
+      border-radius: 10px; padding: 12px 14px; font-family: var(--mono); font-size: 20px; text-align: right;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    input[type="text"]:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(216,166,87,0.18); }
+    input.bad { border-color: var(--red); box-shadow: 0 0 0 3px rgba(224,122,95,0.18); }
+    .ops { display: inline-flex; background: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 4px; gap: 4px; }
+    .ops button {
+      font-family: var(--mono); font-size: 20px; line-height: 1; width: 46px; height: 46px; cursor: pointer;
+      background: transparent; color: var(--parchment-dim); border: 0; border-radius: 7px; transition: background .15s, color .15s;
+    }
+    .ops button:hover { color: var(--parchment); }
+    .ops button[aria-pressed="true"] { background: var(--gold); color: #201a10; font-weight: 700; }
+    .ops button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+    .result { margin-top: 26px; padding-top: 22px; border-top: 1px dashed var(--line); }
+    .result .call { font-family: var(--mono); font-size: 13.5px; color: var(--muted); margin: 0 0 6px; }
+    .result .call b { color: var(--gold); font-weight: 600; }
+    .result .value {
+      font-family: var(--mono); font-weight: 700; letter-spacing: -0.01em;
+      font-size: clamp(40px, 9vw, 72px); line-height: 1; color: var(--parchment);
+    }
+    .result .value.err { font-size: clamp(18px, 3.5vw, 24px); color: var(--red); }
+    .provenance { margin-top: 12px; font-size: 14px; color: var(--parchment-dim); }
+    .provenance code { font-family: var(--mono); font-size: 12.5px; color: var(--gold-soft); background: var(--ink); padding: 2px 6px; border-radius: 5px; }
+
+    /* differential */
+    .diff {
+      display: grid; gap: 18px; grid-template-columns: 1fr; align-items: center;
+      background: linear-gradient(180deg, var(--panel), var(--ink-2));
+      border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(20px, 3.5vw, 30px);
+    }
+    @media (min-width: 720px) { .diff { grid-template-columns: auto 1fr; gap: 28px; } }
+    .diff .badge {
+      display: inline-flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 14px;
+      white-space: nowrap;
+    }
+    .diff .badge .ok { color: var(--green); font-size: 20px; }
+    .runtimes { display: flex; flex-wrap: wrap; gap: 10px; }
+    .rt { flex: 1 1 210px; background: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+    .rt .who { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .rt .expr { font-family: var(--mono); font-size: 15px; color: var(--parchment-dim); margin-top: 6px; }
+    .rt .expr b { color: var(--green); }
+    .diff p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--parchment-dim); font-size: 15px; max-width: 62ch; }
+
+    footer { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+    footer b { color: var(--parchment-dim); font-weight: 600; }
+    footer a { color: var(--gold); text-decoration: none; border-bottom: 1px solid transparent; }
+    footer a:hover { border-bottom-color: var(--gold); }
+
+    .arrow { display: none; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <p class="kicker">vellum · coalton → javascript</p>
+      <h1>A typed function,<br>compiled to the web<span class="dot">.</span></h1>
+      <p class="lede">You are running <b>typed functional Lisp</b> in your browser — with no Lisp in sight. It was compiled ahead of time to a plain ES module. <b>Zero runtime dependencies.</b></p>
+    </header>
+
+    <section aria-labelledby="s1">
+      <p class="eyebrow"><span class="n">1</span> The pipeline</p>
+      <h2 id="s1">One program, two runtimes, identical results.</h2>
+      <div class="pipeline">
+        <article class="card step-src">
+          <div class="card-head"><span class="tag">Coalton</span><span>showcase.coal · typed IR source</span></div>
+          <pre id="src" aria-label="Coalton source">loading…</pre>
+        </article>
+        <article class="card step-emit">
+          <div class="card-head"><span class="tag">vellum → JavaScript</span><span>dist/vellum.mjs · the file this page imports</span></div>
+          <pre id="emitted" class="emitted" aria-label="Emitted JavaScript">loading…</pre>
+        </article>
+        <article class="card step-run calc" aria-labelledby="s2">
+          <div class="card-head"><span class="tag">V8 · live</span><span>the compiled functions, invoked in your browser</span><span class="dots"><i></i><i></i><i></i></span></div>
+          <div style="padding: clamp(20px,3.5vw,30px);">
+            <p class="eyebrow" style="margin-top:0;"><span class="n">2</span> Compute with it</p>
+            <h2 id="s2" style="font-size:clamp(20px,2.6vw,24px); margin-bottom:20px;">A calculator, powered by compiled Coalton.</h2>
+            <div class="calc-row">
+              <div class="field">
+                <label for="x">x</label>
+                <input id="x" type="text" inputmode="numeric" value="6" autocomplete="off" spellcheck="false" aria-describedby="callline">
+              </div>
+              <div class="ops" role="group" aria-label="operator">
+                <button type="button" data-op="add" aria-pressed="false" aria-label="add">+</button>
+                <button type="button" data-op="sub" aria-pressed="false" aria-label="subtract">−</button>
+                <button type="button" data-op="mul" aria-pressed="true" aria-label="multiply">×</button>
+              </div>
+              <div class="field">
+                <label for="y">y</label>
+                <input id="y" type="text" inputmode="numeric" value="7" autocomplete="off" spellcheck="false" aria-describedby="callline">
+              </div>
+            </div>
+            <div class="result">
+              <p class="call" id="callline">invokes <b id="callexpr">mul(6n)(7n)</b></p>
+              <div class="value" id="out" aria-live="polite" aria-atomic="true">—</div>
+              <p class="provenance">Arbitrary precision by construction — <code>Integer</code> compiles to JavaScript <code>BigInt</code>. Try a 40-digit number.</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="s3">
+      <p class="eyebrow"><span class="n">3</span> The guarantee</p>
+      <h2 id="s3">Proven the same on both targets.</h2>
+      <div class="diff">
+        <span class="badge"><span class="ok" aria-hidden="true">✓</span> <span id="diffbadge">verifying…</span></span>
+        <div class="runtimes">
+          <div class="rt">
+            <div class="who">SBCL · Coalton native</div>
+            <div class="expr">add2(40) → <b id="sbcl-val">…</b></div>
+          </div>
+          <div class="rt">
+            <div class="who">V8 · emitted module (this page)</div>
+            <div class="expr">add2(40n) → <b id="v8-val">…</b></div>
+          </div>
+        </div>
+        <p>vellum's differential suite runs every portable program on both runtimes and asserts the outputs match exactly. The left value is captured from the pinned build gate; the right is computed live, right now, by the module above.</p>
+      </div>
+    </section>
+
+    <footer>
+      <p><b>Honest scope.</b> This page is hand-written web standards — no framework, no bundler. Only the arithmetic (<code style="font-family:var(--mono)">add2, add, sub, mul, square</code>) is Coalton, compiled by vellum from typed IR to the ES module you can read above. General typeclass dictionary passing, ADTs, and the UI layer are later lessons; see <b>openspec/</b>.</p>
+    </footer>
+  </main>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
