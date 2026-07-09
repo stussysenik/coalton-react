@@ -1,0 +1,12 @@
+# Vendored, pinned dependency. Fetched at the exact commit by `make setup`
+# (pin lives in scripts/setup.sh); not committed, to keep the kernel small.
+/vendor/coalton/
+
+# Quicklisp bootstrapped on a clean machine (fallback when none is present).
+/.quicklisp/
+
+# Build outputs.
+/dist/
+
+# Compiled Lisp.
+*.fasl
