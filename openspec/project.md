@@ -88,7 +88,20 @@ aesthetic) · Parenscript (cautionary: transpile without semantics = leaky forev
 Elm (framework-language fusion, TEA) · Scala.js (typed big-language JS target,
 the expensive road) · Guile Hoot / WASM-GC (plausible third backend, year 4+) ·
 Cassowary/AutoLayout (constraint layer) · UnoCSS engine, Tachyons philosophy ·
-Figma's rendering architecture (builder canvas) · Smalltalk (the Kay test).
+Figma's rendering architecture (builder canvas) · Smalltalk (the Kay test) ·
+**Io** (differential inheritance → builder override semantics; message-tree
+introspection → Kay-test precedent; adopted 2026-07-09, see archived amendment) ·
+**Cargo (cargo.site)** — taste reference for the expressive ceiling: editorial
+typography, overlap, unconventional grids; adopted 2026-07-09 as the fidelity
+benchmark, not a product to clone (see ledger #14).
+
+## Decision ledger — dated amendments
+
+| # | Date | Question | Decision |
+|---|------|----------|----------|
+| 13 | 2026-07-09 | Io prior art | **Adopted** (see `archive/AMENDMENT-2026-07-09-io-prior-art.md`, binding text preserved there). Builder instance overrides MUST be sparse delegation over the immutable IR — data, never runtime prototype lookup. Io as runtime/target: rejected. |
+| 14 | 2026-07-09 | Win-condition benchmark | **The design gauntlet.** The UI layers are judged by 1:1 recreations of real Cargo-class designs (editorial typography, overlapping elements, unconventional grids, media-heavy pages) — committed as reference designs under `gauntlet/`, each gated by a browser-verified recreation. "1:1" means: typography (family/size/leading/tracking), layout geometry, color, media placement; scripted interaction fidelity phases in with the TEA runtime. The `html:*`/`Ui Web` escape (decision #4) is the pressure valve that makes 1:1 reachable before the semantic core covers everything; the semantic core then grows by absorbing what the gauntlet proves common. Cargo is a benchmark, not a product pivot — the builder mandate (#6) is unchanged. |
+| 15 | 2026-07-09 | Roadmap resequencing | **The page before the app.** A static page needs no emitted JS — it needs the UI IR, the token/style layer, and an HTML/CSS projector, all of which run on SBCL as SSG. Therefore the page-rendering vertical slice (0004) is pulled forward to run *in parallel with* the emitter curriculum (0002), instead of serially after it. Rationale: the kernel becomes usable software (a typed SSG that ships real designs) in months, while the compiler lessons continue underneath; the two tracks meet at Y1.5 (TEA hydration of SSG pages). Supersedes the strictly serial reading of Y1 → Y1.5 → Y2 below; milestones' content is unchanged, only their concurrency. |
 
 ## Roadmap — gauged in years
 
