@@ -108,6 +108,26 @@ non-empty string. Prints a report."
 
 ;;; --- The suite -------------------------------------------------------------
 
+;;; 0002 sources -------------------------------------------------------------
+;;; General application: one user function calling another. `comp` composes two
+;;; monomorphic Integer functions -- the exact boundary 0001 could not cross.
+(defparameter *compose-source*
+  "(package vellum-compose
+  (import coalton-prelude))
+(declare add2 (Integer -> Integer))
+(define (add2 x) (+ 2 x))
+(declare sq (Integer -> Integer))
+(define (sq x) (* x x))
+(declare comp (Integer -> Integer))
+(define (comp x) (sq (add2 x)))")
+
+;;; A `let` body lowered to a self-invoking arrow with `const` bindings.
+(defparameter *let-source*
+  "(package vellum-let
+  (import coalton-prelude))
+(declare uselet (Integer -> Integer))
+(define (uselet x) (let ((y (+ x 1))) (* y y)))")
+
 (defparameter *cases*
   (list
    (make-dcase
@@ -117,6 +137,21 @@ non-empty string. Prints a report."
     :fn "ADD2"
     :cl-args (list 40)
     :js-call "M.add2(40n)")
+   ;; 0002: general application (composition) and let.
+   (make-dcase
+    :label "composition"
+    :source *compose-source*
+    :package "VELLUM-COMPOSE"
+    :fn "COMP"
+    :cl-args (list 5)
+    :js-call "M.comp(5n)")
+   (make-dcase
+    :label "let-body"
+    :source *let-source*
+    :package "VELLUM-LET"
+    :fn "USELET"
+    :cl-args (list 4)
+    :js-call "M.uselet(4n)")
    ;; 0003: curried subtraction and multiplication over Num Integer. Curried
    ;; call on both sides -- cl-args folded, js-call literal.
    (make-dcase

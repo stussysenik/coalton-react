@@ -29,12 +29,15 @@
 ;;;   - letters      -> downcased  (bijective: Coalton's reader upcases every
 ;;;                                  symbol, so no two source symbols differ only
 ;;;                                  in case; keeps existing exports add2/sub/mul)
-;;;   - [0-9_]       -> kept verbatim
-;;;   - anything else-> "$" + lowercase-hex(char-code) + "$"  (and `$` itself is
-;;;                     escaped, so `$` is a reserved sentinel that never appears raw)
+;;;   - digits       -> kept verbatim
+;;;   - `-`          -> `_`   (the common case: kebab-case + the renamer's numeric
+;;;                            suffixes; readable, matches PureScript-ish taste)
+;;;   - anything else-> "$" + lowercase-hex(char-code) + "$"   -- INCLUDING literal
+;;;                     `_` (-> $5f$) so `_` is free to mean "was a dash", and `$`
+;;;                     (-> $24$) so `$` is a reserved sentinel that never appears raw
 ;;;
-;;; Decoding is unambiguous (scan; `$` opens a hex escape, everything else is a
-;;; literal downcased-letter / digit / underscore), which is exactly injectivity.
+;;; Decoding is unambiguous (scan: `_` was a dash, `$` opens a hex escape,
+;;; everything else is a literal downcased-letter / digit), i.e. injective.
 
 (defun mangle (identifier)
   (declare (type (or symbol string) identifier))
@@ -44,8 +47,8 @@
             :do (cond
                   ((or (char<= #\A ch #\Z) (char<= #\a ch #\z))
                    (write-char (char-downcase ch) out))
-                  ((or (digit-char-p ch) (char= ch #\_))
-                   (write-char ch out))
+                  ((digit-char-p ch) (write-char ch out))
+                  ((char= ch #\-) (write-char #\_ out))
                   (t (format out "$~(~x~)$" (char-code ch))))))))
 
 ;;; --- Primitive specializer -------------------------------------------------
@@ -101,6 +104,26 @@ native JS string; otherwise NIL."
     (integer (format nil "~an" value))       ; Integer -> BigInt literal
     (t (unsupported "literal of type ~a" (type-of value)))))
 
+;;; Calling convention: uniformly curried. A Coalton abstraction of N variables
+;;; emits N nested single-argument arrows `(a) => (b) => body`, so every
+;;; application -- general (`node-application`) and saturated (`node-direct-
+;;; application`) alike -- is applied one argument at a time: `f(a)(b)`. This is
+;;; the PureScript shape and keeps the single rule for both node kinds.
+
+(defun emit-curried-abstraction (vars body-string)
+  "N nested single-arg arrows around BODY-STRING; `() => body` when VARS is empty."
+  (if (null vars)
+      (format nil "() => ~a" body-string)
+      (format nil "~{(~a) => ~}~a" (mapcar #'mangle vars) body-string)))
+
+(defun emit-callee (rator-string variable-p)
+  "Parenthesize a callee unless it is a bare variable (readability)."
+  (if variable-p rator-string (format nil "(~a)" rator-string)))
+
+(defun emit-curried-call (callee-string rand-strings)
+  "CALLEE applied to RAND-STRINGS one argument at a time: callee(a)(b)..."
+  (format nil "~a~{(~a)~}" callee-string rand-strings))
+
 (defun emit-node (node)
   "Emit NODE (a codegen-AST expression node) as a JavaScript expression string."
   (etypecase node
@@ -111,18 +134,32 @@ native JS string; otherwise NIL."
      (mangle (ast:node-variable-value node)))
 
     (ast:node-abstraction
-     (let ((params (mapcar #'mangle (ast:node-abstraction-vars node))))
-       (format nil "(~{~a~^, ~}) => ~a"
-               params (emit-node (ast:node-abstraction-subexpr node)))))
+     (emit-curried-abstraction (ast:node-abstraction-vars node)
+                               (emit-node (ast:node-abstraction-subexpr node))))
+
+    (ast:node-let
+     ;; Coalton `let` is an expression; lower to a self-invoking arrow whose
+     ;; block introduces the bindings as `const`s. v0 emits bindings in order
+     ;; (sequential, not mutually recursive -- see DEBT).
+     (let ((consts (with-output-to-string (s)
+                     (loop :for (name . value) :in (ast:node-let-bindings node)
+                           :do (format s "const ~a = ~a; " (mangle name) (emit-node value))))))
+       (format nil "(() => { ~areturn ~a; })()"
+               consts (emit-node (ast:node-let-subexpr node)))))
 
     (ast:node-application
      (let ((rator (ast:node-application-rator node))
            (rands (ast:node-application-rands node)))
        (or (specialize-application rator rands)
-           (unsupported "general application / dictionary passing (rator ~a)"
-                        (if (ast:node-variable-p rator)
-                            (ast:node-variable-value rator)
-                            (type-of rator))))))))
+           (emit-curried-call
+            (emit-callee (emit-node rator) (ast:node-variable-p rator))
+            (mapcar #'emit-node rands)))))
+
+    (ast:node-direct-application
+     ;; A saturated call of a known function. Same curried convention as above;
+     ;; the rator is an identifier, not a node.
+     (emit-curried-call (mangle (ast:node-direct-application-rator node))
+                        (mapcar #'emit-node (ast:node-direct-application-rands node))))))
 
 ;;; --- Toplevel + module -----------------------------------------------------
 
